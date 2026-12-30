@@ -31,11 +31,14 @@ dependency choices, and proposed architecture.
 
 Import photos from camera memory cards, verify their contents, and browse, rate,
 and tag them through a command line, a Charm/Bubble Tea TUI, or a minimal web
-interface. Interfaces start on demand; no persistent service is required.
+interface. Start the remote application when needed; it must be running during
+remote comparison and import. It can stop between sessions.
 
 Collections represent user-named trips, events, or batches. Inside a collection,
 preserve the camera's original day-directory names and image filenames. A JPEG
-and its RAW counterpart form one logical capture, with access to both files.
+and its RAW counterpart form one logical capture, with access to both files. Other
+files on the card, such as video, are archived and checksummed too, but not rated
+or tagged.
 
 ## Storage principles
 
@@ -54,14 +57,50 @@ Ratings and tags belong to captures; checksums belong to individual files.
 Imports calculate SHA-256 while copying, then reread and hash the destination
 before reporting it as verified.
 
+## Deployment
+
+Run `pics web /tank/photos` on the storage server. This starts both the browser UI
+and the small HTTP interface used by laptop commands, listening on
+`127.0.0.1:8787` by default; `--listen` overrides the address and port.
+
+On the laptop, point import at the card and the server, for example:
+
+```sh
+pics import /Volumes/CAMERA --server photos --collection 2026-10-kampinos --plan
+```
+
+`--server` names the host as you would for `ssh`, with an optional `pics` port that
+defaults to `8787`. SSH is the access control: laptop commands reach the server
+through the system `ssh` command, and `pics` has no logins or tokens of its own. For
+the browser UI, open a tunnel and visit `http://localhost:8787`:
+
+```sh
+ssh -N -L 8787:127.0.0.1:8787 photos
+```
+
+See [access control](docs/overview.md#access-control). SCP, rsync, and direct SMB
+writes are outside the initial managed-transfer workflow.
+
+Comparison covers every file on the card. It shows card-only files, matching files on
+both sides, incomplete JPEG/RAW pairs, conflicts, and matches in other collections.
+Each import ends by listing the card files that are not in the archive. The user can inspect
+the plan without transferring, then select day directories or individual captures.
+Filename/size matches alone do not establish identical content.
+
+The server owns `.pics` updates, verification, and its local SQLite index. The
+laptop needs no persistent index, photo cache, or local copy of uploaded files.
+Keep only an index on the server initially; additional preview caching is optional.
+Uploads stream to temporary files beside their destinations and are finalized
+after verification. Avoid separate staging trees and durable job queues.
+
 ## Planned commands
 
 | Command | Purpose |
 | --- | --- |
-| `pics import` | Select and copy camera data into a collection, recording verification and provenance. |
+| `pics import` | Compare the card with the server, select data, and transfer verified files into a collection. |
 | `pics verify` | Check archived files against recorded checksums. |
 | `pics reindex` | Rebuild the central index from the archive. |
-| `pics web` | Start the web interface for browsing, rating, and tagging. |
+| `pics web` | Start the server for laptop operations and web browsing, rating, and tagging. |
 | `pics tui` | Start the interactive Charm-based interface. |
 
 Exact arguments and interface interactions remain part of the specification work.
@@ -102,7 +141,7 @@ pics/
 │   └── sqlite.go          # Derived search index
 │
 ├── web/
-│   ├── server.go
+│   ├── server.go          # Browser UI and laptop HTTP endpoints
 │   ├── templates/
 │   └── static/
 │
@@ -125,6 +164,8 @@ boundary: its capture metadata is persisted together in one `.pics` file.
 `app` coordinates workflows and defines the small storage/query interfaces it
 needs. `archive` and `index` implement those capabilities. CLI, web, and TUI call
 application operations; `cmd/pics` wires the implementations together.
+Keep the laptop HTTP client small; add its code under `app` initially rather than
+creating a generic transport framework.
 
 Metadata changes are saved to `.pics` first, then reflected in the index. Keeping
 SQLite behind the indexing boundary allows it to be replaced without changing the
