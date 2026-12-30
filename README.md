@@ -43,7 +43,8 @@ or tagged.
 ## Storage principles
 
 - Keep the filesystem hierarchy as the physical organization of the archive.
-- Store authoritative metadata in a TOML `.pics` file in each managed directory.
+- Store what people write in a TOML `.pics` file in each managed directory, and file
+  checksums in a standard `SHA256SUMS` file in each day directory.
 - Preserve comments and formatting where possible when editing metadata.
 - Keep ratings, tags, descriptions, checksums, and retained import provenance
   recoverable without a database.
@@ -87,7 +88,7 @@ Each import ends by listing the card files that are not in the archive. The user
 the plan without transferring, then select day directories or individual captures.
 Filename/size matches alone do not establish identical content.
 
-The server owns `.pics` updates, verification, and its local SQLite index. The
+The server owns metadata updates, verification, and its local SQLite index. The
 laptop needs no persistent index, photo cache, or local copy of uploaded files.
 Keep only an index on the server initially; additional preview caching is optional.
 Uploads stream to temporary files beside their destinations and are finalized
@@ -135,7 +136,8 @@ pics/
 │
 ├── archive/
 │   ├── filesystem.go      # Filesystem operations and safe writes
-│   └── metadata.go        # Read and edit .pics TOML
+│   ├── metadata.go        # Read and edit .pics TOML
+│   └── checksums.go       # Read and write SHA256SUMS
 │
 ├── index/
 │   └── sqlite.go          # Derived search index
@@ -159,7 +161,7 @@ code they exercise.
 
 The root domain package defines archive concepts and rules without depending on
 TOML, SQLite, HTTP, or terminal UI libraries. A day is the initial aggregate
-boundary: its capture metadata is persisted together in one `.pics` file.
+boundary: its ratings, tags, and descriptions are persisted together in one `.pics` file.
 
 `app` coordinates workflows and defines the small storage/query interfaces it
 needs. `archive` and `index` implement those capabilities. CLI, web, and TUI call

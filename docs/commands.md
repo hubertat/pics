@@ -43,8 +43,8 @@ The intended workflow:
    temporary file beside the destination and hashes received bytes.
 5. The server flushes writes, rereads the destination temporary file, and checks
    its digest against the expected source digest before finalization.
-6. The server finalizes matching files safely, persists metadata and verification
-   results in `.pics`, then refreshes its index. Return per-file completion results.
+6. The server finalizes matching files safely, records their digests in `SHA256SUMS`,
+   then refreshes its index. Return per-file completion results.
 7. Print the [import summary](#import-summary).
 
 Retain source digests in memory for the session. Comparison reads files before
@@ -87,10 +87,10 @@ check of remote bytes. Use `verify` for current integrity checking.
 
 Skip files already present at the intended destination. A match elsewhere is reported
 separately and must not silently redirect the import or discard an intentional second
-copy. Conflicts require resolution before the affected file is uploaded. Recheck the
-destination under the writer lock before finalizing; a prior plan does not authorize
-overwriting a file that appeared or changed since comparison. Comparison itself never
-deletes files on either side.
+copy. A conflict holds back the whole capture, as described under [existing day
+directories](#existing-day-directories). Recheck the destination under the writer lock
+before finalizing; a prior plan does not authorize overwriting a file that appeared or
+changed since comparison. Comparison itself never deletes files on either side.
 
 ### Import summary
 
@@ -115,13 +115,23 @@ a folder to be selected as another source directory.
 
 **TODO — comparison detail:** define sorting, directory summaries, progress, and
 on-demand remote hashing for unknown candidates. Recommendation: keep the first
-comparison read-only with respect to `.pics`; verification/explicit repair handles
+comparison read-only with respect to archive metadata; verification/explicit repair handles
 missing or inconsistent expected digests.
 
-**TODO — folder collisions:** recommendation: stop the affected operation and request
-another collection/device namespace when identical source directory names represent
-different data. Alternatives: an explicit device level or user-approved renaming.
-Never merge conflicting directories merely because names match.
+### Existing day directories
+
+When the collection already has a day directory with the same name, add to it. This
+happens with a second card from the same day and with a repeated import. Compare file by
+file:
+
+- Same name and same content: skip it.
+- New name: add it. If it would join a capture that is already in the archive, say so in
+  the plan, so that two different photos are not paired by accident.
+- Same name and different content: conflict. Hold back the whole capture, not only the
+  file, so that a RAW never joins another photo's JPEG. Everything else continues.
+
+Never overwrite or rename a file to resolve a conflict. The user can import the captures
+that were held back into another collection.
 
 **TODO — selection and prompts:** define interactive versus unattended behavior,
 source discovery, dry-run syntax, free-space checks, cancellation, and the selection
@@ -137,7 +147,7 @@ pics verify /tank/photos
 pics verify --server photos
 ```
 
-Read durable expected checksums and hash the current destination files. Report
+Read the expected checksums from `SHA256SUMS` and hash the current destination files. Report
 matches, changed/corrupt files, missing files, and files without an expected digest.
 An absent checksum is not a verified result. Do not silently establish a new
 baseline for changed or unrecorded files.
@@ -159,9 +169,9 @@ Alternative: verification is read-only apart from disposable index updates.
 pics reindex /tank/photos
 ```
 
-Rebuild the central index from the directory tree, `.pics` metadata, and information
+Rebuild the central index from the directory tree, archive metadata, and information
 extractable from originals. It must work with the previous database deleted and
-must not rewrite `.pics`, assign missing ratings, or infer missing authoritative
+must not rewrite archive metadata, assign missing ratings, or infer missing authoritative
 import history.
 Run this on the storage host. Laptop import clients do not rebuild or download
 the database; completed remote imports update the server's index in place.

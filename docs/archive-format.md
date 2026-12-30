@@ -15,10 +15,12 @@ photos/
     ├── .pics
     ├── ORIGINAL_DAY_A/
     │   ├── .pics
+    │   ├── SHA256SUMS
     │   ├── DSC_0123.JPG
     │   └── DSC_0123.NEF
     └── ORIGINAL_DAY_B/
         ├── .pics
+        ├── SHA256SUMS
         └── DSC_0201.JPG
 ```
 
@@ -29,9 +31,9 @@ date from the photos.
 
 Optional organizational directories, such as a year, may sit above collections.
 `.pics` is a regular file, never an application directory. All paths in a day
-directory's metadata refer to that directory unless a later schema explicitly
-states otherwise. Moving a complete collection or day directory with its `.pics`
-preserves its local metadata.
+directory's metadata refer to that directory unless a later schema explicitly states
+otherwise. Moving a complete collection or day directory with its `.pics` and
+`SHA256SUMS` files preserves its local metadata.
 
 Dates, titles, and descriptions can give original directory names a meaningful
 display label without renaming them. The normal unit is one source directory per
@@ -66,20 +68,16 @@ DSC_0124 = 0
 [tags]
 DSC_0123 = ["forest", "family"]
 DSC_0125 = ["birds"]
-
-[checksums]
-"DSC_0123.JPG" = "sha256:..."
-"DSC_0123.NEF" = "sha256:..."
 ```
 
-The checksum values here are placeholders; actual values contain complete digests.
+`.pics` holds only what a person writes. Checksums and other facts that the program
+records have their own files, so this one stays short and easy to edit.
 
 - `version` identifies the application metadata schema, not the TOML version.
 - `date` describes the directory's day. Its derivation is still TODO below.
 - `title` and `description` are optional descriptive text.
 - `[ratings]` maps capture keys to integers `0`, `1`, or `2`. Other values are invalid.
 - `[tags]` maps capture keys to lists of tag strings, independently of ratings.
-- `[checksums]` maps complete filenames to algorithm-qualified digests.
 
 In this example, `DSC_0125` has a tag and no rating. No missing field may synthesize
 a zero rating. Empty sections may be omitted. Filename keys containing dots or
@@ -98,7 +96,7 @@ are preserved. Filename equality is insufficient evidence of duplicate content.
 
 Every file in a day directory that is not a recognized JPEG or RAW is an *other file*:
 video, audio notes, sidecars such as XMP, or a RAW type that `pics` does not know yet.
-It keeps its original name and directory, has an entry in `[checksums]`, and is
+It keeps its original name and directory, has a line in `SHA256SUMS`, and is
 verified like a photo. It has no rating or tags and never joins a capture, even when
 it shares a filename stem with one.
 
@@ -125,20 +123,37 @@ SHA-256 is the selected import checksum. Each copied file is hashed while copyin
 then the destination is reread and hashed before it is reported as verified.
 JPEG/RAW captures retain one checksum per file.
 
+Each day directory keeps its checksums in a `SHA256SUMS` file, in the format that
+`sha256sum` writes: the lowercase hex digest, two spaces, and the filename, one line per
+file, sorted by filename.
+
+```text
+<64 hex digits>  DSC_0123.JPG
+<64 hex digits>  DSC_0123.NEF
+```
+
+The archive can therefore be checked without `pics`, by running `sha256sum -c SHA256SUMS`
+in a day directory, or `shasum -a 256 -c SHA256SUMS` on macOS. List every archived file
+except `.pics`, `SHA256SUMS`, and other files that `pics` writes. Update the file under
+the [writer lock](#writer-lock) with the same atomic replacement as `.pics`. Report
+malformed lines and leave the file untouched.
+
 Retained import provenance belongs in durable text metadata. It must be possible to
 rebuild the index without losing the recorded source-to-destination relationship
 or historical verification results. Historical verification is distinct from a
 fresh check of current destination contents.
 
-Keep import provenance and verification records in the relevant `.pics` files.
-Start with per-file facts rather than separate per-operation receipt directories
-or a durable job journal. Recovery compares the source with the current archive
-and retries files that did not complete; already committed files remain usable.
+Keep import provenance and verification records as text in the day directory, but not in
+`.pics`. Avoid receipt directories and a durable job journal. Recovery compares the
+source with the current archive and retries files that did not complete; already
+committed files remain usable.
 
-**TODO — provenance schema:** define field names for source directory/device when
-available, imported time, expected digest, and destination verification time. Keep
-file-level completion distinguishable within a partial JPEG/RAW capture. Full job
-history and resuming partway through an individual upload are deferred.
+**TODO — provenance schema:** recommendation: one TOML file, `.pics-imports`, with one
+entry per import that names the source directory, the device when available, the time,
+and the files added. Digests stay in `SHA256SUMS`. Decide whether later verification
+times are recorded. Keep file-level completion distinguishable within a partial JPEG/RAW
+capture. Full job history and resuming partway through an individual upload are
+deferred.
 
 ## Editing and recovery
 
@@ -156,7 +171,7 @@ CLI, TUI, and web processes coordinate through one file, `.pics-lock`, in the li
 root. Every change to the archive takes the same short steps:
 
 1. Open `.pics-lock` and take an exclusive `flock`.
-2. Read the current `.pics` again.
+2. Read the current metadata file again.
 3. Apply only the requested change and replace the file atomically.
 4. Close `.pics-lock`, which releases the lock.
 
@@ -203,8 +218,8 @@ implementation work.
 Keep SQLite on the storage server's local filesystem; the laptop does not maintain
 or synchronize an index. Default to `.pics-index.sqlite` in the library root, with
 an `--index` path override on the server. Exclude the configured database, its
-SQLite companion files, `.pics-lock`, and application temporary files from archive
-scanning.
+SQLite companion files, `.pics-lock`, metadata files, and application temporary files
+when scanning for photos and other files.
 The database persists across sessions and can be deleted and rebuilt.
 
 Do not require a thumbnail cache or precompute derivatives for the entire archive.

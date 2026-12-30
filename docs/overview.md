@@ -23,7 +23,8 @@ between sessions. Local archive commands can execute without an HTTP server.
 - The filesystem hierarchy is the physical arrangement of the photographs.
 - A physical collection/set is a user-named trip, event, or batch selected during import.
 - Each collection contains day directories with their original camera/device names.
-- Each managed directory has a `.pics` text file using TOML.
+- Each managed directory has a `.pics` text file using TOML, for what people write.
+- Each day directory has a standard `SHA256SUMS` file for its checksums.
 - Original photographs and durable metadata are authoritative. SQLite is a central,
   disposable index that can be rebuilt and eventually replaced.
 - Ratings, tags, descriptions, checksums, and retained import provenance must never
@@ -102,7 +103,7 @@ HTTP requests. It binds to `127.0.0.1:8787` by default, configurable with `--lis
 The server is configured with one library root; clients identify collections and
 relative archive paths within that root.
 
-The server owns destination writes, `.pics` editing, checksum verification, and
+The server owns destination writes, metadata editing, checksum verification, and
 SQLite access on its local filesystem for all laptop and browser work. Commands on the
 storage host may write at the same time; every writer uses the same
 [lock](archive-format.md#writer-lock).
