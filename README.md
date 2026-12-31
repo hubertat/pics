@@ -3,8 +3,8 @@
 A personal photo archive and management application written in Go, built around
 ordinary directories and portable text metadata.
 
-The project is currently in the specification stage. The commands and source
-layout below describe the intended implementation.
+The command line, web interface, terminal interface, and desktop client described here
+work. They have not yet been tried with a real camera or a real storage server.
 
 ## Development constraints for contributors and agents
 
@@ -58,43 +58,87 @@ Ratings and tags belong to captures; checksums belong to individual files.
 Imports calculate SHA-256 while copying, then reread and hash the destination
 before reporting it as verified.
 
+## Build
+
+```sh
+go build ./cmd/pics                             # for this machine
+GOOS=linux GOARCH=amd64 go build ./cmd/pics     # for a Linux storage server
+```
+
+The result is one executable, `pics`. The storage server and the laptop both need it.
+
+The desktop client has its own module in `cmd/pics-gui`, so the commands above leave it
+out. Build it in its directory; on macOS it builds for Apple silicon only:
+
+```sh
+cd cmd/pics-gui && go build .    # the result is pics-gui
+```
+
+## First use
+
+1. On the storage server, create a library. Its `.pics` is written by hand:
+
+   ```sh
+   mkdir -p /tank/photos
+   printf 'version = 1\nrole = "library"\n' > /tank/photos/.pics
+   ```
+
+2. On the server, start `pics web /tank/photos` and leave it running during imports.
+3. On the laptop, compare the card with the archive, then import it:
+
+   ```sh
+   pics import /Volumes/CAMERA --server photos --collection 2026-10-kampinos --plan
+   pics import /Volumes/CAMERA --server photos --collection 2026-10-kampinos
+   ```
+
+4. Check the archived files: `pics verify --server photos`.
+5. Browse, rate, and tag: keep a tunnel open and visit `http://localhost:8787`.
+
+   ```sh
+   ssh -N -L 8787:127.0.0.1:8787 photos
+   ```
+
+`pics tui /tank/photos` does the same browsing in a terminal on the server.
+
 ## Deployment
 
-Run `pics web /tank/photos` on the storage server. This starts both the browser UI
-and the small HTTP interface used by laptop commands, listening on
-`127.0.0.1:8787` by default; `--listen` overrides the address and port.
+The recommended setup is the default: `pics web` listens on `127.0.0.1:8787`, and
+everything reaches it through SSH. `--server` names the host as you would for `ssh`,
+with an optional `pics` port that defaults to `8787`.
 
-On the laptop, point import at the card and the server, for example:
-
-```sh
-pics import /Volumes/CAMERA --server photos --collection 2026-10-kampinos --plan
-```
-
-`--server` names the host as you would for `ssh`, with an optional `pics` port that
-defaults to `8787`. SSH is the access control: laptop commands reach the server
-through the system `ssh` command, and `pics` has no logins or tokens of its own. For
-the browser UI, open a tunnel and visit `http://localhost:8787`:
-
-```sh
-ssh -N -L 8787:127.0.0.1:8787 photos
-```
+**There are no logins or tokens.** SSH is the access control. With a `--listen` address
+that is not loopback, everyone who can reach the port can see, change, and add to the
+library.
 
 See [access control](docs/overview.md#access-control). SCP, rsync, and direct SMB
-writes are outside the initial managed-transfer workflow.
+writes are outside the managed-transfer workflow.
 
 Comparison covers every file on the card. It shows card-only files, matching files on
-both sides, incomplete JPEG/RAW pairs, conflicts, and matches in other collections.
-Each import ends by listing the card files that are not in the archive. The user can inspect
-the plan without transferring, then select day directories or individual captures.
-Filename/size matches alone do not establish identical content.
+both sides, files that would join an archived JPEG/RAW pair, conflicts, and matches in
+other collections. Each import ends by listing the card files that are not in the
+archive. The user can inspect the plan without transferring, then select day
+directories or individual captures. Filename/size matches alone do not establish
+identical content.
 
 The server owns metadata updates, verification, and its local SQLite index. The
 laptop needs no persistent index, photo cache, or local copy of uploaded files.
-Keep only an index on the server initially; additional preview caching is optional.
 Uploads stream to temporary files beside their destinations and are finalized
-after verification. Avoid separate staging trees and durable job queues.
+after verification.
 
-## Planned commands
+## Desktop client
+
+```sh
+pics-gui                              # the source that opened last, else the start screen
+pics-gui /tank/photos [--index FILE]  # a library on this machine
+pics-gui --server photos              # a server, reached through ssh
+```
+
+`pics-gui` remembers the source that opened last. A source that does not open shows its
+error on the start screen, with the server in the field. Wrong arguments print one line
+of usage and exit with status 2. Keys and screens are in
+[commands](docs/commands.md#desktop-client).
+
+## Commands
 
 | Command | Purpose |
 | --- | --- |
@@ -104,14 +148,40 @@ after verification. Avoid separate staging trees and durable job queues.
 | `pics web` | Start the server for laptop operations and web browsing, rating, and tagging. |
 | `pics tui` | Start the interactive Charm-based interface. |
 
-Exact arguments and interface interactions remain part of the specification work.
-The intended web style is minimal and retro, inspired by
-[Omarchy](https://omarchy.org/themes/). Go-rendered HTML, HTMX 4, and custom CSS
-are the intended frontend stack, with files embedded in the executable.
+Arguments, keys, and exit codes are in [commands](docs/commands.md).
 
-## Intended project layout
+Run `pics reindex /tank/photos` after editing `.pics` files or moving, adding, or
+removing files by hand, after a crash, and after an "index not updated" warning. A day
+page reads the archive directly; lists, counts, and search read the index.
 
-Use a small domain-driven design with domain objects in the root `pics` package
+Deferred:
+
+- import from a local directory without a server on the command line; the desktop client can
+- import of videos and other files outside day directories
+- export/sync and ZFS snapshot integration
+- stored previews and other derivatives
+- a remote TUI
+
+EXIF dates and thumbnails have not yet been checked with files from the owner's camera.
+
+## Tests
+
+```sh
+go test ./...
+go test -race ./...
+go vet ./... && gofmt -l .
+```
+
+The desktop client is tested in its own module. Its end-to-end test needs `nc` on the
+`PATH`:
+
+```sh
+cd cmd/pics-gui && go test ./... && go test -race ./...
+```
+
+## Project layout
+
+A small domain-driven design with domain objects in the root `pics` package
 and supporting packages in top-level directories. There is no `internal/` layer.
 
 ```text
@@ -120,54 +190,30 @@ pics/
 ├── go.mod
 ├── capture.go             # Logical capture and its file representations
 ├── rating.go              # Rating values and validation
-├── day.go                 # Day directory and capture metadata
-├── collection.go          # Named collection of days
-├── checksum.go            # Checksum algorithm and digest
+├── day.go                 # Day directory, grouping, and capture metadata
+├── collection.go          # Collections, listings, and queries
+├── checksum.go            # Digest, inventory, and verification results
+├── names.go               # Valid names, file kinds, tags, shared errors
 │
-├── cmd/
-│   └── pics/
-│       └── main.go        # CLI entry point and dependency wiring
-│
-├── app/
-│   ├── import.go          # Import workflow
-│   ├── verify.go          # Archive verification
-│   ├── reindex.go         # Index rebuild
-│   └── catalog.go         # Browse, rate, and tag operations
-│
-├── archive/
-│   ├── filesystem.go      # Filesystem operations and safe writes
-│   ├── metadata.go        # Read and edit .pics TOML
-│   └── checksums.go       # Read and write SHA256SUMS
-│
-├── index/
-│   └── sqlite.go          # Derived search index
-│
-├── web/
-│   ├── server.go          # Browser UI and laptop HTTP endpoints
-│   ├── templates/
-│   └── static/
-│
-├── tui/
-│   └── model.go           # Bubble Tea interface
-│
+├── cmd/pics/              # CLI entry point, prompts, and dependency wiring
+├── cmd/pics-gui/          # Native desktop client; own module, go-gui
+├── app/                   # Import, receive, reindex, browse, rate, tag; HTTP client
+├── archive/               # Safe filesystem writes, .pics, SHA256SUMS, verify, EXIF
+├── index/                 # Derived SQLite search index
+├── web/                   # Browser UI and laptop HTTP endpoints
+├── tui/                   # Bubble Tea interface
 └── docs/
-    ├── overview.md
-    ├── archive-format.md
-    └── commands.md
 ```
 
-Create packages and files as functionality needs them. Keep tests alongside the
-code they exercise.
+Keep tests alongside the code they exercise.
 
 The root domain package defines archive concepts and rules without depending on
 TOML, SQLite, HTTP, or terminal UI libraries. A day is the initial aggregate
 boundary: its ratings, tags, and descriptions are persisted together in one `.pics` file.
 
-`app` coordinates workflows and defines the small storage/query interfaces it
-needs. `archive` and `index` implement those capabilities. CLI, web, and TUI call
-application operations; `cmd/pics` wires the implementations together.
-Keep the laptop HTTP client small; add its code under `app` initially rather than
-creating a generic transport framework.
+`app` coordinates workflows and defines the small interfaces it needs for the index
+and the import target. CLI, web, and TUI call application operations; `cmd/pics` wires
+the implementations together.
 
 Metadata changes are saved to `.pics` first, then reflected in the index. Keeping
 SQLite behind the indexing boundary allows it to be replaced without changing the
@@ -177,7 +223,4 @@ archive format or domain objects.
 
 - [Overview](docs/overview.md): concepts, scope, and agreed decisions.
 - [Archive format](docs/archive-format.md): directory arrangement and durable metadata.
-- [Commands](docs/commands.md): workflows, behavior, and unresolved interface details.
-
-Unresolved decisions are marked **TODO** in those documents. Export/sync and ZFS
-snapshot integration are future work.
+- [Commands](docs/commands.md): workflows, flags, exit codes, keys, and the HTTP API.

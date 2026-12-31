@@ -1,10 +1,9 @@
 # Pictures archive: overview
 
-Status: initial specification draft, 2026-11-01.
+Status: matches the implementation, 2026-12-31.
 
 This document describes the product and agreed direction. [Archive format](archive-format.md)
-defines durable data; [commands](commands.md) defines user workflows. Items marked
-**TODO** remain undecided. Recommendations attached to TODOs are proposals, not requirements.
+defines durable data; [commands](commands.md) defines user workflows.
 
 ## Purpose
 
@@ -16,7 +15,8 @@ The application is written in Go. It provides ordinary commands, an interactive
 Charm/Bubble Tea TUI, and a minimal web interface started on demand. Both
 interactive interfaces use the same application operations as the CLI. A remote
 server process is required during laptop comparison and import, but can stop
-between sessions. Local archive commands can execute without an HTTP server.
+between sessions. `verify`, `reindex`, and `tui` on the storage host need no HTTP
+server; import without one is deferred.
 
 ## Archive and storage principles
 
@@ -63,7 +63,7 @@ Missing ratings must stay missing through reads, edits, indexing, and filtering.
 Neither absence nor a rating implies a separate reviewed state.
 
 Tags attach to captures. The intended workflow supports adding tags on the fly and
-choosing existing tags. More elaborate tag management remains open.
+choosing existing tags. More elaborate tag management is deferred.
 
 ## Interfaces and delivery scope
 
@@ -83,11 +83,11 @@ avoid speculative features, generated scaffolding, and unnecessary abstractions.
 See the [README development constraints](../README.md#development-constraints-for-contributors-and-agents)
 for the contributor and agent requirements.
 
-The TUI uses the Charm ecosystem, including Bubble Tea. Intended capabilities
-include browsing, tagging, and metadata inspection; detailed interactions are TODO.
+The desktop client, `cmd/pics-gui`, is a native window for browsing, rating, tagging, importing and verifying.
+It is a separate Go module, so the server and the CLI build without its dependencies.
 
-Recommended first delivery: import and verify a day, rebuild its index, browse and
-rate its captures, stop the application, and reopen with metadata intact.
+The TUI uses the Charm ecosystem, including Bubble Tea. Capabilities include browsing, rating,
+tagging, and metadata inspection with text lists; bulk actions and images are deferred.
 
 Export/sync and ZFS snapshot creation/viewing are future work. ZFS is an expected
 storage target, but the basic archive must work without it.
@@ -111,7 +111,7 @@ The laptop uses in-memory scan/comparison results and needs no persistent databa
 or photo cache. It does not write metadata onto the memory card.
 
 Comparison is a first-class part of import: show what is only on the card, what is
-already present remotely, partial JPEG/RAW pairs, conflicting contents, and matches
+already present remotely, files that would join a JPEG/RAW pair, conflicting contents, and matches
 elsewhere in the library. It must be possible to inspect without transferring and
 then select day directories or individual captures.
 
@@ -136,20 +136,22 @@ whoever can log in to the storage server through SSH can use the archive.
 
 While a tunnel is open, other web pages in the same browser can send requests to
 `localhost`. Reject cross-origin changes with Go's `http.CrossOriginProtection`, and
-reject requests whose `Host` is not a loopback name or the `--listen` host.
+reject requests whose `Host` is not a loopback name or address or the `--listen` host.
+With a wildcard `--listen` address, any IP address is accepted as `Host`, but no other name.
 
 `--listen` with any other address gives up this protection: everyone who can reach the
 address can see and change the archive. Print a warning when it is used. It is meant
 for a private network such as WireGuard or Tailscale, for example to browse on a phone.
+Use a wildcard such as `0.0.0.0:8787` there, and keep the port closed to other networks:
+laptop commands connect to `127.0.0.1` on the server, which a single other address does
+not serve.
 
-## Open product decisions
+## Product decisions
 
-- **TODO — HTTP contract:** define the small comparison/upload interface and version
-  compatibility behavior. Use Go's standard HTTP client/server; avoid a separate RPC
-  framework. Detailed endpoint and wire-format choices remain open.
-- **TODO — tag semantics:** decide case sensitivity, normalization, and whether
-  directory tags provide inherited context. Recommendation: keep capture tags
-  explicit and expose directory context separately; alternative: inherited tags.
-- **TODO — naming and organization:** choose collection naming conventions and
-  optional year/month containers. Preserve source day-directory names either way.
-
+- **HTTP contract:** four endpoints under `/api/v1/` using Go's standard library, one
+  request per file; see [HTTP API](commands.md#http-api). Another version is a 404,
+  which the client reports as a version mismatch.
+- **Tag semantics:** tags are stored as typed after trimming, case-sensitive, without
+  Unicode normalization. Directory tags and inheritance do not exist.
+- **Naming and organization:** any valid relative path is a collection name, so
+  `2026/kampinos` works and no pattern is enforced. Source day-directory names are preserved.
