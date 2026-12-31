@@ -1,0 +1,24 @@
+{{define "content"}}
+<h1>Collections</h1>
+{{- if .Collections}}
+<ul class="list">
+{{- range .Collections}}
+<li><a data-item href="{{link "/collection/" .Path}}">{{or .Title .Path}}</a>
+<span class="dim">{{if .First}}{{.First}}{{if ne .First .Last}} to {{.Last}}{{end}} · {{end}}{{count .Days "day"}} · {{count .Captures "capture"}} · {{.Unrated}} unrated{{if .Title}} · {{.Path}}{{end}}</span>
+{{- with .Description}}<br>{{.}}{{end}}</li>
+{{- end}}
+</ul>
+{{- else}}
+<p class="empty">No collections yet. Import a card with <code>pics import SOURCE --server HOST --collection NAME</code>, then reload. Photos that are already in the library show after <code>pics reindex DIR</code>.</p>
+{{- end}}
+<h2>Tags</h2>
+{{- if .Tags}}
+<ul class="tags">
+{{- range .Tags}}
+<li><a href="/find?tag={{.Tag}}">{{.Tag}}</a> <span class="dim">{{.Count}}</span></li>
+{{- end}}
+</ul>
+{{- else}}
+<p class="empty">No tags yet. Open a photo and add one.</p>
+{{- end}}
+{{end}}

@@ -1,0 +1,22 @@
+{{define "content"}}
+<h1>Find</h1>
+<form class="row" action="/find">
+<label>Collection <select name="collection"><option value="">any</option>{{range .Collections}}<option value="{{.Path}}"{{if eq .Path $.Collection}} selected{{end}}>{{or .Title .Path}}</option>{{end}}</select></label>
+<label>Rating <select name="rating">{{template "ratings" .Rating}}</select></label>
+<label>Tag <input name="tag" list="tags" value="{{.Tag}}" autocomplete="off"></label>
+<button>find</button>
+</form>
+<datalist id="tags">{{template "options" .Tags}}</datalist>
+{{- if .Tiles}}
+{{template "grid" .Tiles}}
+{{- else}}
+<p class="empty">Nothing found. <a href="/find">Clear the filter</a>. Changes made by hand in the archive show here after <code>pics reindex DIR</code>.</p>
+{{- end}}
+{{- if or .Prev .Next}}
+<nav class="pager" aria-label="Pages">
+{{if .Prev}}<a href="{{.Prev}}" rel="prev">← previous page</a>{{end}}
+<span class="dim">page {{.Page}}</span>
+{{if .Next}}<a href="{{.Next}}" rel="next">next page →</a>{{end}}
+</nav>
+{{- end}}
+{{end}}

@@ -1,6 +1,6 @@
 # Pictures archive: durable format
 
-Status: initial specification draft, 2026-11-01. See [overview](overview.md) for
+Status: format version 1, as implemented, 2026-12-31. See [overview](overview.md) for
 terminology and [commands](commands.md) for operations.
 
 ## Directory arrangement
@@ -41,14 +41,20 @@ day; import preserves source boundaries rather than repartitioning files by EXIF
 
 ## TOML schema
 
-Use TOML with a small documented application schema. Schema examples below propose
-field names for format version 1; the spelling is draft until implementation review.
-The selected format and rating semantics are agreed.
+Use TOML with a small documented application schema, format version 1.
+
+The library `.pics` is written by hand; these two lines create a library:
+
+```toml
+version = 1
+role = "library"
+```
 
 A collection's `.pics`:
 
 ```toml
 version = 1
+role = "collection"
 title = "Kampinos"
 description = "Weekend trip"
 ```
@@ -57,7 +63,8 @@ A day directory's `.pics`:
 
 ```toml
 version = 1
-date = 2026-10-31
+role = "day"
+date = 2025-01-21
 title = "Kampinos"
 description = "Afternoon walk"
 
@@ -68,16 +75,22 @@ DSC_0124 = 0
 [tags]
 DSC_0123 = ["forest", "family"]
 DSC_0125 = ["birds"]
+
+[captures]
+"DSC_0125-b" = ["DSC_0125.DNG"]
 ```
 
 `.pics` holds only what a person writes. Checksums and other facts that the program
 records have their own files, so this one stays short and easy to edit.
 
 - `version` identifies the application metadata schema, not the TOML version.
-- `date` describes the directory's day. Its derivation is still TODO below.
+- `role` is required: `library`, `collection`, or `day`.
+- `date` describes the directory's day; see [dates](#directory-roles-and-dates).
 - `title` and `description` are optional descriptive text.
 - `[ratings]` maps capture keys to integers `0`, `1`, or `2`. Other values are invalid.
-- `[tags]` maps capture keys to lists of tag strings, independently of ratings.
+- `[tags]` maps capture keys to lists of tag strings, independently of ratings. A tag
+  is 1–100 bytes without commas or control characters.
+- `[captures]` overrides pairing; see below.
 
 In this example, `DSC_0125` has a tag and no rating. No missing field may synthesize
 a zero rating. Empty sections may be omitted. Filename keys containing dots or
@@ -87,7 +100,9 @@ other TOML punctuation must be quoted so they remain single keys.
 
 Normally, `DSC_0123.JPG` and `DSC_0123.NEF` form capture `DSC_0123` within their
 directory. JPEG-only and RAW-only captures are valid. Ratings and tags apply to
-the capture; checksums apply independently to each file.
+the capture; checksums apply independently to each file. The key is the filename
+without its last extension, compared exactly. Extensions are compared without case:
+JPEG is `.jpg .jpeg`; RAW is `.arw .cr2 .cr3 .dng .nef .nrw .orf .pef .raf .rw2 .srw`.
 
 Keys in different directories do not identify the same capture. Original filenames
 are preserved. Filename equality is insufficient evidence of duplicate content.
@@ -104,18 +119,25 @@ The recognized extensions are one short list in the code. Everything else is an 
 file, so an unknown format is never skipped silently. Adding an extension later makes
 the file part of a capture without changing `.pics`.
 
-Explicit pairing overrides are required for exceptions; ambiguous groupings must
-be surfaced rather than silently assigning metadata to an uncertain pair.
+### Pairing overrides and problems
 
-**TODO — pairing override schema:** recommendation: a `[captures]` section mapping
-an explicit capture key to a list of filenames. Alternative: explicit JPEG-to-RAW
-pair mappings. Define interaction with inferred groups, case handling, multiple
-JPEGs, missing members, and recognized extensions before implementing pairing.
+The optional `[captures]` table maps a capture key to a list of filenames, at most one
+JPEG and one RAW. Those files leave the inferred groups. `pics` reads the table; edit
+it by hand. A capture has a *problem* if it has two JPEGs or two RAWs, a faulty entry
+(a file missing, listed twice, or not JPEG or RAW), an entry key equal to an inferred
+group that still has files, or a key that is not a valid name. It is shown with its
+files, but cannot be rated, tagged, or imported. To import one, add `[captures]` to the
+archived day, then import again; listed files that are not yet archived do not block it.
 
-**TODO — individual moves/renames:** recommendation: application-managed moves
-update affected `.pics` entries; external changes produce reconciliation proposals
-using stored checksums. Do not automatically transfer ratings solely by filename.
-Define duplicate-content ambiguity and cross-directory moves before implementation.
+**Moves and renames:** deferred, no command moves files. `reindex` reports ratings and
+tags whose capture no longer exists, and keeps them.
+
+### Names
+
+`SHA256SUMS` and every name starting with `.pics` are reserved, without case. System
+files such as `.DS_Store`, `._*`, `Thumbs.db`, `.zfs`, and `lost+found` are ignored.
+Names are UTF-8, at most 255 bytes, without `/`, `\`, or control characters. Symlinks are
+reported and never followed.
 
 ## Checksums and provenance
 
@@ -133,33 +155,44 @@ file, sorted by filename.
 ```
 
 The archive can therefore be checked without `pics`, by running `sha256sum -c SHA256SUMS`
-in a day directory, or `shasum -a 256 -c SHA256SUMS` on macOS. List every archived file
-except `.pics`, `SHA256SUMS`, and other files that `pics` writes. Update the file under
-the [writer lock](#writer-lock) with the same atomic replacement as `.pics`. Report
-malformed lines and leave the file untouched.
+in a day directory, or `shasum -a 256 -c SHA256SUMS` on macOS. It lists every archived file
+except `.pics`, `SHA256SUMS`, and other files that `pics` writes. It is updated under
+the [writer lock](#writer-lock) with the same atomic replacement as `.pics`. Reading also
+accepts uppercase hex, and a space and `*` instead of two spaces. Any other line, a blank
+line, an invalid name, or a duplicate makes the file malformed: it is reported with its
+line number, left untouched, and blocks writes to that day.
 
 Retained import provenance belongs in durable text metadata. It must be possible to
 rebuild the index without losing the recorded source-to-destination relationship
 or historical verification results. Historical verification is distinct from a
 fresh check of current destination contents.
 
-Keep import provenance and verification records as text in the day directory, but not in
-`.pics`. Avoid receipt directories and a durable job journal. Recovery compares the
-source with the current archive and retries files that did not complete; already
-committed files remain usable.
+Each day directory keeps it in `.pics-imports`, with one entry per import and source
+directory:
 
-**TODO — provenance schema:** recommendation: one TOML file, `.pics-imports`, with one
-entry per import that names the source directory, the device when available, the time,
-and the files added. Digests stay in `SHA256SUMS`. Decide whether later verification
-times are recorded. Keep file-level completion distinguishable within a partial JPEG/RAW
-capture. Full job history and resuming partway through an individual upload are
-deferred.
+```toml
+version = 1
+
+[[import]]
+time = 2026-10-31T18:04:05Z
+source = 'DCIM/14950121'
+device = 'SONY ILCE-7M4'
+files = ['DSC_0123.JPG', 'DSC_0123.NEF']
+```
+
+`time` is the start of the import in UTC, and `device` is omitted when unknown. A
+filename is in at most one entry, and an entry counts only for files that `SHA256SUMS`
+lists. Later `verify` runs are not recorded. The program rewrites the whole file, so
+unknown fields make it malformed. There is no job journal: recovery compares the source
+with the archive again and retries files that did not complete.
 
 ## Editing and recovery
 
 Preserve comments and formatting where possible and leave unrelated entries
 untouched. Avoid decoding and re-encoding the entire document if that destroys
-unrelated content. The concrete TOML editing approach is **TODO**.
+unrelated content. `pics` replaces only the bytes of the changed entry, then decodes the
+result and refuses to save it unless it means what was intended; some inline or dotted
+tables must therefore be edited by hand. Changing a tag list drops comments inside it.
 
 Use safe atomic replacement for metadata updates. Reject malformed metadata visibly;
 never replace it with empty defaults. Reading or reindexing does not rewrite
@@ -196,24 +229,34 @@ directory. Flush, reread, and verify it before finalizing. Incomplete temporary
 files are excluded from browsing and indexing. No complete-day staging directory
 or client-side photo spool is required.
 
-**TODO — temporary-file recovery:** define names and cleanup of interrupted uploads,
-and recovery when image finalization succeeds but metadata persistence fails.
-Recommendation: restart incomplete files from the beginning and verify finalized
-files against source digests on retry before repairing their metadata.
+Temporary files, also those of metadata replacement, are named `.pics-tmp-` plus 26
+random characters, in the destination directory. An upload holds a `flock` on its file;
+every import that writes to a day first deletes the ones there that nobody locks. An
+interrupted file restarts from the beginning. A verified file is finalized with a hard
+link, which never replaces an existing file, so the archive file system must support
+hard links (ZFS, ext4, and APFS do). Then `.pics-imports` and, last, `SHA256SUMS` are
+written. An archived file without a digest is hashed on retry and recorded if it matches
+the source; if it differs, that is a conflict.
 
-**TODO — compatibility policy:** recommendation: report unsupported schema versions
-and leave their files untouched. Define unknown-field preservation and any future
-migration process. A parser may validate syntax without understanding every field.
+**Compatibility:** a `.pics` whose `version` is missing or not `1` is reported and never
+written. Unknown fields in `.pics` are ignored and survive edits. There is no migration code.
+
+### Known limits
+
+- The reread before finalizing may come from the cache; a later `pics verify` or ZFS
+  scrub reads the disk.
+- A crash after linking a restored file keeps its old import entry.
+- After a crashed import, a repeated import that finds nothing to copy does not flush
+  to disk again.
 
 ## Derived data boundary
 
 SQLite holds a replaceable projection: hierarchy, searchable metadata, ratings,
-tags, checksums, extracted EXIF, and derivative references. Missing ratings remain
+tags, checksums, and extracted EXIF. Missing ratings remain
 missing in that projection. No user-authored fact may be stored only in SQLite.
 
 Thumbnails and previews are disposable and never replace originals. Prefer the
-JPEG for browsing; RAW remains accessible. RAW-only preview extraction is future
-implementation work.
+JPEG for browsing; RAW remains accessible. RAW-only preview extraction is deferred.
 
 Keep SQLite on the storage server's local filesystem; the laptop does not maintain
 or synchronize an index. Default to `.pics-index.sqlite` in the library root, with
@@ -222,14 +265,17 @@ SQLite companion files, `.pics-lock`, metadata files, and application temporary 
 when scanning for photos and other files.
 The database persists across sessions and can be deleted and rebuilt.
 
-Do not require a thumbnail cache or precompute derivatives for the entire archive.
-Generate previews on demand if needed. **TODO — derivatives:** choose initial
-preview sizes and whether to retain generated files; any retained previews remain
-disposable. The archive must remain usable without them.
+**Derivatives:** none are stored. The web grid shows the thumbnail inside the JPEG's
+EXIF, or the original if there is none; a RAW-only capture is a text tile. Larger
+previews are deferred. The archive must remain usable without them.
 
-**TODO — directory roles and dates:** define how library, collection, organizational,
-and day directories are identified. Recommendation: explicit directory roles in
-`.pics`; alternative: infer from hierarchy/content. For dates, prefer camera capture
-metadata with user confirmation and override; define mixed dates, missing EXIF,
-incorrect camera clocks, and unknown timezones without renaming source directories.
+### Directory roles and dates
 
+The `role` in `.pics` identifies a library, collection, or day. A directory without
+`.pics` is organizational. Collections are not nested, and a day is listed only inside
+a collection.
+
+The `date` of a new day is the most common EXIF `DateTimeOriginal` date among its
+photos, the earlier one on a tie, in camera local time. Without EXIF it is omitted;
+CR3, RAF, RW2, and ORF dates are not read. An existing `date` is never changed, so
+correct a wrong camera clock by editing `.pics`.
