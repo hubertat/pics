@@ -1,0 +1,16 @@
+{{define "content"}}
+<h1>{{.Title}}</h1>
+{{- with .Collection.Description}}<p>{{.}}</p>{{end}}
+{{- with .Problem}}<p class="warn">{{.}}</p>{{end}}
+{{- if .Days}}
+<ul class="list">
+{{- range .Days}}
+<li><a data-item href="{{link "/day/" .Path}}">{{or .Date "no date"}}{{with .Title}} {{.}}{{end}}</a>
+<span class="dim">{{.Path}} · {{count .Captures "capture"}} · {{.Unrated}} unrated{{if .Others}} · {{count .Others "other file"}}{{end}}</span>
+{{- if .Problems}} <span class="warn">{{count (len .Problems) "problem"}}</span>{{end}}</li>
+{{- end}}
+</ul>
+{{- else}}
+<p class="empty">No days here yet. Import a card with <code>pics import SOURCE --server HOST --collection {{.Collection.Path}}</code>, or run <code>pics reindex DIR</code> if the files are already there.</p>
+{{- end}}
+{{end}}

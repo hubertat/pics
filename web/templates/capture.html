@@ -1,0 +1,52 @@
+{{define "content"}}
+<h1 class="sr">{{.Capture.Key}}</h1>
+{{- with .Preload}}
+<link rel="prefetch" href="{{.}}">
+{{- end}}
+<div class="viewer" data-capture>
+<div class="photo">
+{{- if .JPEG}}
+<a href="{{.JPEG}}"><img src="{{.JPEG}}" alt="{{.Capture.Key}}"></a>
+{{- else}}
+<p class="noimg">No JPEG in this capture, so there is no preview. Download the file to view it.</p>
+{{- end}}
+</div>
+<aside>
+<nav class="pager" aria-label="Captures">
+{{if .Prev}}<a href="{{.Prev}}" rel="prev">← previous</a>{{else}}<span class="dim">first</span>{{end}}
+<strong>{{.Capture.Key}}</strong>
+{{if .Next}}<a href="{{.Next}}" rel="next">next →</a>{{else}}<span class="dim">last</span>{{end}}
+</nav>
+{{- with .Capture.Problem}}
+<p class="warn">{{.}}. It cannot be rated or tagged.</p>
+{{- end}}
+{{- if .ReadOnly}}
+<p class="warn">This day is read-only: its metadata is malformed. See the day page.</p>
+{{- end}}
+<div class="controls" id="{{.Controls.ID}}">{{template "controls" .Controls}}</div>
+{{- if .Controls.TagsURL}}
+<form class="row" hx-post="{{.Controls.TagsURL}}" hx-target="#{{.Controls.ID}}" hx-sync="#{{.Controls.ID}}:queue all" hx-config="keepalive:true">
+<label for="add">Add tag</label>
+<input id="add" name="add" list="tags" maxlength="100" autocomplete="off" required>
+<button>add</button>
+</form>
+{{- end}}
+<datalist id="tags">{{template "options" .Tags}}</datalist>
+<h2>Files</h2>
+<dl>
+{{- range .Files}}
+<dt><a href="{{.URL}}">{{.Name}}</a> <span class="dim">{{size .Size}}</span></dt>
+<dd class="digest">{{if .Digest}}sha256 {{.Digest}}{{else}}no recorded digest{{end}}</dd>
+{{- end}}
+</dl>
+<h2>EXIF</h2>
+<dl class="exif">
+<dt>taken</dt><dd>{{if .Exif.Taken.IsZero}}unknown{{else}}{{.Exif.Taken.Format "2006-01-02 15:04:05"}}{{end}}</dd>
+<dt>camera</dt><dd>{{if or .Exif.Make .Exif.Model}}{{.Exif.Make}} {{.Exif.Model}}{{else}}unknown{{end}}</dd>
+{{- if .Exif.Orientation}}
+<dt>orientation</dt><dd>{{.Exif.Orientation}}</dd>
+{{- end}}
+</dl>
+</aside>
+</div>
+{{end}}

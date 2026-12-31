@@ -1,0 +1,68 @@
+{{define "controls"}}
+{{- if .RateURL}}
+<form hx-post="{{.RateURL}}" hx-target="#{{.ID}}" hx-sync="#{{.ID}}:queue all" hx-config="keepalive:true">
+<fieldset class="rate"><legend class="sr">Rating of {{.Key}}</legend>
+<button name="rating" value="0" id="{{.ID}}-r0" aria-pressed="{{eq .Rating "0"}}" title="0: not interesting">0</button>
+<button name="rating" value="1" id="{{.ID}}-r1" aria-pressed="{{eq .Rating "1"}}" title="1: return to later">1</button>
+<button name="rating" value="2" id="{{.ID}}-r2" aria-pressed="{{eq .Rating "2"}}" title="2: strong selection">2</button>
+<button name="rating" value="" id="{{.ID}}-rx" aria-pressed="{{eq .Rating ""}}"{{if .Rating}} aria-label="clear rating"{{end}} title="x: clear rating">{{if .Rating}}×{{else}}unrated{{end}}</button>
+</fieldset>
+</form>
+{{- else}}
+<p class="rating{{if not .Rating}} none{{end}}">{{if .Rating}}rating {{.Rating}}{{else}}unrated{{end}}</p>
+{{- end}}
+{{- if and .Full .TagsURL}}
+{{- if .Tags}}
+<form hx-post="{{.TagsURL}}" hx-target="#{{.ID}}" hx-sync="#{{.ID}}:queue all" hx-config="keepalive:true">
+<ul class="tags">
+{{- range $i, $tag := .Tags}}
+<li>{{$tag}} <button name="remove" value="{{$tag}}" id="{{$.ID}}-t{{$i}}" aria-label="remove tag {{$tag}}">×</button></li>
+{{- end}}
+</ul>
+</form>
+{{- else}}
+<p class="dim">No tags.</p>
+{{- end}}
+{{- else if .Tags}}
+<ul class="tags">{{range .Tags}}<li>{{.}}</li>{{end}}</ul>
+{{- end}}
+{{end}}
+
+{{define "grid"}}
+<ul class="grid">
+{{- range .}}
+<li class="tile" data-capture>
+<a class="shot" data-item{{if .URL}} href="{{.URL}}"{{else}} tabindex="0"{{end}} id="k-{{.Key}}">
+{{- if .Thumb}}<img src="{{.Thumb}}" alt="" loading="lazy"{{with .Class}} class="{{.}}"{{end}}>{{else}}<span class="noimg">{{.Kinds}}<br>no preview</span>{{end}}
+<span class="name">{{.Key}}</span> <span class="dim">{{.Kinds}}</span></a>
+{{- if .DayURL}}
+<a class="dim" href="{{.DayURL}}">{{.Day}}</a>
+{{- end}}
+{{- with .Problem}}
+<p class="warn">{{.}}</p>
+{{- end}}
+<div class="controls" id="{{.Controls.ID}}">{{template "controls" .Controls}}</div>
+</li>
+{{- end}}
+</ul>
+{{end}}
+
+{{define "options"}}{{range .}}<option value="{{.Tag}}">{{end}}{{end}}
+
+{{define "saved"}}
+{{template "controls" .Controls}}
+{{- if and .Controls.Full .Tags}}
+<hx-partial hx-target="#tags">{{template "options" .Tags}}</hx-partial>
+{{- end}}
+{{- if .Warning.Text}}
+<hx-partial hx-target="#message" hx-swap="beforeend">{{template "line" .Warning}}</hx-partial>
+{{- end}}
+{{end}}
+
+{{define "line"}}<p data-for="{{.Capture}}">{{.Capture}}: {{.Text}} <button type="button" aria-label="dismiss">×</button></p>{{end}}
+
+{{define "ratings"}}<option value="">any</option>
+<option value="none"{{if eq . "none"}} selected{{end}}>unrated</option>
+<option value="0"{{if eq . "0"}} selected{{end}}>0</option>
+<option value="1"{{if eq . "1"}} selected{{end}}>1</option>
+<option value="2"{{if eq . "2"}} selected{{end}}>2</option>{{end}}

@@ -1,0 +1,28 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>{{.Title}} · pics</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/htmx.min.js" defer></script>
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header>
+<nav aria-label="Breadcrumb"><ol class="crumbs">
+{{- range .Crumbs}}
+<li>{{if .URL}}<a href="{{.URL}}"{{if .Up}} rel="up"{{end}}>{{.Name}}</a>{{else}}<span aria-current="page">{{.Name}}</span>{{end}}</li>
+{{- end}}
+</ol></nav>
+<a href="/find">find</a>
+</header>
+<div id="message" role="alert"></div>
+<main>
+{{template "content" .}}
+</main>
+<footer class="keys">arrows/hjkl move · Enter open · Esc up · 0 1 2 rate · x clear · t tag</footer>
+</body>
+</html>
+{{end}}
